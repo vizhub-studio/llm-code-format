@@ -46,7 +46,7 @@ export function parseMarkdownFiles(
       while ((match = regex.exec(normalizedMarkdown)) !== null) {
         const name = normalizeFileName(match[1], fmt);
         if (!isAcceptedBatchFileName(name, fmt)) continue;
-        const code = match[2].trim();
+        const code = match[3].trim();
         const hasPrevious = Object.prototype.hasOwnProperty.call(matches, name);
         if (
           !hasPrevious ||

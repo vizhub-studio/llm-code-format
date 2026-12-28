@@ -32,7 +32,8 @@ export type StreamingParserCallbacks = {
 
 export class StreamingMarkdownParser {
   private buffer: string = "";
-  private insideCodeFence: boolean = false;
+  /** The fence that opened the current block, or null outside one. */
+  private openFence: string | null = null;
   private currentFileName: string | null = null;
   private detectedFormat: string = "Unknown Format";
   private callbacks: StreamingParserCallbacks;
@@ -103,7 +104,7 @@ export class StreamingMarkdownParser {
 
   /**
    * Processes a single line.
-   * If the line is a code fence marker (starting with "```"), it toggles the code block state.
+   * Code fences of three or more backticks or tildes open and close blocks.
    * When inside a code block, every line is emitted via onCodeLine.
    * Outside of a code block, the line is checked against header patterns,
    * and if a match is found, onFileNameChange is invoked.
@@ -115,29 +116,38 @@ export class StreamingMarkdownParser {
         this.pendingHeader.lines.push(line);
         return;
       }
-      await this.resolvePendingHeader(line.trim().startsWith("```"));
+      await this.resolvePendingHeader(/^(`{3}|~{3})/.test(line.trim()));
     }
 
-    // Check if the line is a code fence marker (could be "```" or "```lang")
-    if (line.trim().startsWith("```")) {
-      const wasInsideCodeFence = this.insideCodeFence;
-      this.insideCodeFence = !this.insideCodeFence;
+    const fence = /^(`{3,}|~{3,})(.*)$/.exec(line.trim());
 
-      // If we're ending a code fence and the current file had no content, trigger deletion
-      if (wasInsideCodeFence && !this.insideCodeFence) {
-        if (
-          this.currentFileName &&
-          !this.currentFileHasContent &&
-          this.callbacks.onFileDelete
-        ) {
-          await this.callbacks.onFileDelete(this.currentFileName);
-        }
-      }
-
+    if (this.openFence === null && fence) {
+      this.openFence = fence[1];
       return; // The fence marker itself is not emitted as code content.
     }
 
-    if (this.insideCodeFence) {
+    // Only the same character, at least as long and with nothing after it,
+    // closes a block. Anything else is content, including shorter fences.
+    if (
+      this.openFence !== null &&
+      fence &&
+      fence[1][0] === this.openFence[0] &&
+      fence[1].length >= this.openFence.length &&
+      fence[2].trim() === ""
+    ) {
+      this.openFence = null;
+      // A block with no content means the file should be deleted.
+      if (
+        this.currentFileName &&
+        !this.currentFileHasContent &&
+        this.callbacks.onFileDelete
+      ) {
+        await this.callbacks.onFileDelete(this.currentFileName);
+      }
+      return;
+    }
+
+    if (this.openFence !== null) {
       // Emit every line inside the code fence as a code line.
       await this.callbacks.onCodeLine(line);
 

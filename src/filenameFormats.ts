@@ -91,7 +91,7 @@ export function normalizePrefixedBoldHeaders(markdown: string): string {
     if (name === null) continue;
     let next = i + 1;
     while (next < lines.length && lines[next].trim() === "") next++;
-    if (next < lines.length && /^```(?:\w+)?$/.test(lines[next])) {
+    if (next < lines.length && /^(?:`{3,}|~{3,})[\w+.#-]*$/.test(lines[next])) {
       lines[i] = `**${name}**`;
     }
   }
@@ -101,7 +101,12 @@ export function normalizePrefixedBoldHeaders(markdown: string): string {
 // Both parsers use the same ordered header definitions. Only the suffix
 // differs: batch parsing requires a full code block, while streaming
 // recognizes the header line. Numbered formats allow intervening commentary.
-const codeBlockSource = /\n```(?:\w+)?\n([\s\S]*?)```/.source;
+//
+// A block closes with the same fence that opened it, so a four-backtick or
+// tilde block can hold three-backtick blocks, as Markdown files often do.
+// Capture group 2 is the fence (group 1 is the filename), group 3 the content.
+const fencedBlockSource = /(`{3,}|~{3,})[\w+.#-]*[ \t]*\n([\s\S]*?)\2/.source;
+const codeBlockSource = /\n/.source + fencedBlockSource;
 
 type FilenamePattern = {
   key: string;
@@ -131,7 +136,7 @@ const filenamePatterns: FilenamePattern[] = [
     key: "numbered-backtick",
     format: "Numbered Backtick Format",
     headerSource: /^\s*###\s*\d+\.\s*`([^`]+)`/.source,
-    batchSuffix: /(?:[^\n]*\n)*?\s*```(?:\w+)?\n([\s\S]*?)```/.source,
+    batchSuffix: /(?:[^\n]*\n)*?\s*/.source + fencedBlockSource,
     lineSuffix: /[^\n]*/.source,
   },
   {
@@ -163,7 +168,7 @@ const filenamePatterns: FilenamePattern[] = [
     key: "numbered-bold",
     format: "Numbered Bold Format",
     headerSource: /^\s*\d+\.\s*\*\*([^\n`]+?)\*\*/.source,
-    batchSuffix: /[\s\S]*?\n```(?:\w+)?\n([\s\S]*?)```/.source,
+    batchSuffix: /[\s\S]*?\n/.source + fencedBlockSource,
     lineSuffix: /[^\n]*/.source,
   },
 ];
