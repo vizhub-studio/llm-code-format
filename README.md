@@ -179,6 +179,26 @@ change streaming callbacks, which emit each block as it arrives.
 
 Converts a FileCollection object into a Markdown string using the Bold Format.
 
+The final extension sets the language tag. `.js`, `.ts`, and `.md` use
+`javascript`, `typescript`, and `markdown`, respectively. For `.html`, `.css`,
+`.tsx`, `.jsx`, `.json`, `.csv`, and `.svg`, the tag is the extension without
+the dot. Matching is case-sensitive. Unknown or missing extensions leave
+the fence untagged.
+
+For example, `formatMarkdownFiles({ "chart.ts": "const width: number = 640;" })`
+returns the following Markdown.
+
+````markdown
+**chart.ts**
+
+```typescript
+const width: number = 640;
+```
+````
+
+For `.md` files containing three or more consecutive backticks, the formatter
+uses a longer outer fence so the file can include fenced code examples.
+
 ### StreamingMarkdownParser
 
 A streaming parser that processes Markdown content chunk by chunk, emitting callbacks when file names or code blocks are detected. This is particularly useful for real-time code editing views where users can see LLMs edit specific files as they generate content.
