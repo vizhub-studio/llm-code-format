@@ -60,59 +60,42 @@ function matchPrefixedBoldFilename(line: string): string | null {
   return name;
 }
 
-/**
- * Canonicalize the new header variant before batch format detection.
- * Only rewrite headers outside fenced blocks and followed by a supported
- * opening fence. This preserves the legacy format priority and lets plain
- * and prefixed bold filenames coexist without rewriting file contents.
- */
-export function normalizePrefixedBoldHeaders(markdown: string): string {
-  const lines = markdown.split("\n");
-  let fence: string | null = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const marker = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence !== null) {
-      if (
-        marker &&
-        marker[1][0] === fence[0] &&
-        marker[1].length >= fence.length &&
-        marker[2].trim() === ""
-      ) {
-        fence = null;
-      }
-      continue;
-    }
-    if (marker) {
-      fence = marker[1];
-      continue;
-    }
-    const name = matchPrefixedBoldFilename(line);
-    if (name === null) continue;
-    let next = i + 1;
-    while (next < lines.length && lines[next].trim() === "") next++;
-    if (next < lines.length && /^(?:`{3,}|~{3,})[\w+.#-]*$/.test(lines[next])) {
-      lines[i] = `**${name}**`;
-    }
-  }
-  return lines.join("\n");
+type Fence = { marker: string; info: string };
+
+/** Read a possible fence marker, leaving validation to the caller. */
+export function getFence(line: string): Fence | null {
+  const match = /^(`{3,}|~{3,})(.*)$/.exec(line.trim());
+  return match ? { marker: match[1], info: match[2] } : null;
 }
 
-// Both parsers use the same ordered header definitions. Only the suffix
-// differs: batch parsing requires a full code block, while streaming
-// recognizes the header line. Numbered formats allow intervening commentary.
-//
-// A block closes with the same fence that opened it, so a four-backtick or
-// tilde block can hold three-backtick blocks, as Markdown files often do.
-// Capture group 2 is the fence (group 1 is the filename), group 3 the content.
-const fencedBlockSource = /(`{3,}|~{3,})[\w+.#-]*[ \t]*\n([\s\S]*?)\2/.source;
-const codeBlockSource = /\n/.source + fencedBlockSource;
+export function isOpeningFence(fence: Fence): boolean {
+  return fence.marker[0] !== "`" || !fence.info.includes("`");
+}
+
+export function isClosingFence(fence: Fence, opener: string): boolean {
+  return (
+    fence.marker[0] === opener[0] &&
+    fence.marker.length >= opener.length &&
+    fence.info.trim() === ""
+  );
+}
+
+export function isShortFenceMarker(line: string): boolean {
+  return /^(`{1,2}|~{1,2})$/.test(line.trim());
+}
+
+export function allowsInterveningCommentary(format: string): boolean {
+  return format === "Numbered Backtick Format" || format === "Numbered Bold Format";
+}
+
+export function isSectionHeading(line: string): boolean {
+  return /^#{1,6}\s/.test(line.trim());
+}
 
 type FilenamePattern = {
   key: string;
   format: string;
   headerSource: string;
-  batchSuffix?: string;
   lineSuffix?: string;
 };
 
@@ -136,7 +119,6 @@ const filenamePatterns: FilenamePattern[] = [
     key: "numbered-backtick",
     format: "Numbered Backtick Format",
     headerSource: /^\s*###\s*\d+\.\s*`([^`]+)`/.source,
-    batchSuffix: /(?:[^\n]*\n)*?\s*/.source + fencedBlockSource,
     lineSuffix: /[^\n]*/.source,
   },
   {
@@ -168,18 +150,13 @@ const filenamePatterns: FilenamePattern[] = [
     key: "numbered-bold",
     format: "Numbered Bold Format",
     headerSource: /^\s*\d+\.\s*\*\*([^\n`]+?)\*\*/.source,
-    batchSuffix: /[\s\S]*?\n/.source + fencedBlockSource,
     lineSuffix: /[^\n]*/.source,
   },
 ];
 
-/** Fresh global regexes preserve batch format priority and matching state. */
-export function getBatchFilenamePatterns() {
-  return filenamePatterns.map(({ key, format, headerSource, batchSuffix }) => ({
-    key,
-    format,
-    regex: new RegExp(headerSource + (batchSuffix ?? codeBlockSource), "gm"),
-  }));
+/** Return the label for an explicitly requested format key. */
+export function getFilenameFormat(key: string): string | undefined {
+  return filenamePatterns.find((pattern) => pattern.key === key)?.format;
 }
 
 /** Plain headers require code-fence context to distinguish them from prose. */
