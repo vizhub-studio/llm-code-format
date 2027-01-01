@@ -137,7 +137,11 @@ fs.readdirSync(blogDir)
 Parses a Markdown string containing code blocks and returns an object with:
 
 - `files`: Object with filenames as keys and file contents as values
-- `format`: String indicating the detected format
+- `format`: The detected format label, `"Mixed Format"` when completed blocks
+  use more than one format, or `"Unknown Format"` when none match.
+
+Auto-detection collects files in document order, even if the response uses
+different filename header styles. A single format retains its existing label.
 
 Optional `format` parameter to specify a particular format to parse:
 
@@ -152,6 +156,24 @@ Optional `format` parameter to specify a particular format to parse:
 - 'hash'
 - 'numbered-bold'
 
+If the requested format has matching completed blocks, only those blocks are
+returned. Otherwise the parser falls back to auto-detection (which can return
+`"Mixed Format"`).
+
+Only a completed, named fenced block produces a batch file. Fences close on a
+line containing the same marker character and at least the opening length,
+with no trailing content other than whitespace. A shorter or different marker
+inside a block is content, as is an inline fence. Anonymous fenced examples
+are ignored, including apparent file headers inside them. An unclosed block
+is not returned. A backtick opening fence with a backtick in its info string
+is treated as malformed.
+
+A file header must be followed by its opening fence, apart from blank lines.
+Numbered headers also permit intervening commentary. Another file header,
+an unrelated section heading, or a malformed opening fence ends that
+association. The existing filename checks for prose-prone headers still apply;
+explicitly marked filenames are interpreted as such.
+
 #### Duplicate filename resolution
 
 The optional third argument accepts `duplicateResolution`: `"last"` (default),
@@ -163,7 +185,8 @@ const { files } = parseMarkdownFiles(markdownString, undefined, {
 });
 ```
 
-Policies apply to repeated normalized filenames within the selected batch format:
+Policies apply to repeated normalized filenames across all selected blocks,
+including different header formats in auto-detection:
 
 - `last`: keep the last block, including an empty block (existing behavior).
 - `first`: keep the first block, including an empty block.
@@ -172,8 +195,8 @@ Policies apply to repeated normalized filenames within the selected batch format
 
 `longest` can protect complete files from later explanatory snippets, but it is
 only a heuristic and may discard an intentional shorter revision or deletion.
-Format priority and explicit-format fallback are unchanged. This option does not
-change streaming callbacks, which emit each block as it arrives.
+Explicit-format selection and fallback still apply. This option does not
+change streaming callbacks, which emit each named block as it arrives.
 
 ### formatMarkdownFiles(files: FileCollection)
 
@@ -264,12 +287,22 @@ type StreamingParserCallbacks = {
 ```
 
 - **onFileNameChange**: Called when a file header is detected outside a code fence. Returns a Promise that should resolve when processing is complete.
-- **onCodeLine**: Called for each line emitted from inside a code fence. Returns a Promise that should resolve when processing is complete.
-- **onNonCodeLine**: Called for each line outside code fences that is not a file header. Returns a Promise that should resolve when processing is complete.
+- **onCodeLine**: Called for each line inside a named file block. Returns a Promise that should resolve when processing is complete.
+- **onNonCodeLine**: Called for prose and lines inside anonymous fenced blocks (excluding the outer fence markers). Returns a Promise that should resolve when processing is complete.
 
 The streaming parser supports all ten filename header formats listed above, including the prefixed Bold Format variant. The callback reports the same format labels as the batch parser for individual headers. Explicitly marked headers are emitted when their line is complete; the three prose-prone formats (Standard Heading, Colon, and Hash) wait for the next nonblank line to be an opening code fence. Unconfirmed plain headers are delivered to `onNonCodeLine`, including at the end of the stream.
 
-Streaming detects the format per header and can switch formats as files arrive. Batch parsing still selects one format for the document (or the explicitly requested format when it matches); full mixed-format batch parsing is a separate concern.
+Streaming detects the format per header and can switch formats as files arrive.
+It keeps the existing allowance for commentary after an explicitly marked
+header when emitting code. For non-numbered headers, intervening nonblank
+commentary prevents an empty block from triggering a deletion. Numbered
+headers permit commentary before deletion, as in batch parsing. A new
+header, an unrelated section heading, a malformed opening fence (including
+a line consisting of only one or two backticks or tildes), or a completed
+block clears the previous file association. Anonymous
+blocks never emit file code or deletion callbacks. An incomplete named block
+may emit partial code while streaming, but cannot trigger a deletion at EOF.
+Batch parsing collects completed blocks across all formats by default.
 
 ## Contributing
 
