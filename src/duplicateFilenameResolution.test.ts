@@ -172,7 +172,7 @@ test("explicit format fallback honors the policy", () => {
   });
 });
 
-test("existing batch format precedence is unchanged", () => {
+test("auto-detection mixes formats while explicit selection remains unchanged", () => {
   const markdown =
     block("### \x60a.js\x60", "preferred") +
     "\n\n" +
@@ -180,8 +180,8 @@ test("existing batch format precedence is unchanged", () => {
   expect(
     parseMarkdownFiles(markdown, undefined, { duplicateResolution: "longest" }),
   ).toEqual({
-    format: "Backtick-Heading Format",
-    files: { "a.js": "preferred" },
+    format: "Mixed Format",
+    files: { "a.js": "preferred", "b.js": "a much longer unrelated file" },
   });
   expect(parse(markdown, "longest")).toEqual({
     format: "Bold Format",
